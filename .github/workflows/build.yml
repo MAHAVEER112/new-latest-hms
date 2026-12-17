@@ -30,8 +30,8 @@ jobs:
           channel: stable
           cache: true
 
-      # 4. Gradle settings: skip the lint crash, and download from Google's Maven Central mirror first
-      #    (fixes "429 Too Many Requests" from repo.maven.apache.org)
+      # 4. Gradle settings: skip the lint crash, try Google's Maven Central mirror first,
+      #    then the normal repositories (the Gradle Plugin Portal is needed for the kotlin-dsl plugin)
       - name: Gradle settings
         run: |
           mkdir -p ~/.gradle/init.d
@@ -50,6 +50,9 @@ jobs:
           gradle.beforeSettings { settings ->
               settings.pluginManagement.repositories {
                   maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+                  gradlePluginPortal()
+                  google()
+                  mavenCentral()
               }
           }
           EOT
@@ -94,25 +97,29 @@ jobs:
 
           sh tools/patch_manifest.sh
 
+          # Same signing key every build: a new APK installs over the old app and keeps its data
+          mkdir -p ~/.android
+          cp tools/debug.keystore ~/.android/debug.keystore
+
           flutter pub get
 
-      # 7. Analyze Flutter code
+      # 7. Analyze Flutter code (shows errors in the log, does not stop the build)
       - name: Check code
         working-directory: carepoint_local
         continue-on-error: true
         run: |
           flutter analyze --no-fatal-infos --no-fatal-warnings
 
-      # 8. Build Release APK (tries up to 4 times, waiting between tries, in case the Maven servers are busy)
+      # 8. Build Release APK (2 tries, in case the download servers are busy)
       - name: Build APK
         working-directory: carepoint_local
         run: |
-          for i in 1 2 3 4; do
+          for i in 1 2; do
             if flutter build apk --release; then
               exit 0
             fi
-            echo "Build failed (attempt $i of 4). Waiting 90 seconds, then trying again..."
-            sleep 90
+            echo "Build failed (attempt $i of 2). Waiting 60 seconds, then trying again..."
+            sleep 60
           done
           exit 1
 
